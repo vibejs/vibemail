@@ -46,23 +46,32 @@ export function messageFrom(content: MailContent, envelope: MailEnvelope): MailM
   });
 }
 
-function present(value: string | undefined): string | undefined {
+/** A trimmed header value, or `undefined` when blank. A line break could inject another header. */
+function header(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
+  if (/[\r\n]/.test(value)) {
+    throw new MailError(MAIL_INVALID_MESSAGE, "Mail headers cannot contain line breaks.");
+  }
   const trimmed = value.trim();
   if (trimmed === "") return undefined;
   return trimmed;
 }
 
-/** Rejects a message that has no sender, recipient, subject, or body. */
+/** A body kept exactly as written, or `undefined` when blank. */
+function body(value: string | undefined): string | undefined {
+  return value === undefined || value.trim() === "" ? undefined : value;
+}
+
+/** Rejects a message that has no sender, recipient, subject, or body, or a header with a line break. */
 export function validateMessage(message: MailMessage): MailMessage {
-  const from = present(message.from);
+  const from = header(message.from);
   const to = message.to.flatMap((item) => {
-    const trimmed = present(item);
+    const trimmed = header(item);
     return trimmed === undefined ? [] : [trimmed];
   });
-  const subject = present(message.subject);
-  const text = present(message.text);
-  const html = present(message.html);
+  const subject = header(message.subject);
+  const text = body(message.text);
+  const html = body(message.html);
   if (from === undefined || to.length === 0) {
     throw new MailError(
       MAIL_INVALID_MESSAGE,
@@ -75,5 +84,5 @@ export function validateMessage(message: MailMessage): MailMessage {
   if (text === undefined && html === undefined) {
     throw new MailError(MAIL_INVALID_MESSAGE, "Mail needs text or html.");
   }
-  return { from, to, subject, text, html, replyTo: present(message.replyTo) };
+  return { from, to, subject, text, html, replyTo: header(message.replyTo) };
 }

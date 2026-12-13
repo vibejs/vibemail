@@ -69,6 +69,21 @@ describe("templates", () => {
     expect(validateMessage({ ...sample, replyTo: "  " }).replyTo).toBeUndefined();
     expect(new MailError(MAIL_INVALID_MESSAGE, "bad").name).toBe("MailError");
   });
+
+  it("rejects line breaks in headers and keeps bodies as written", () => {
+    const injected = "Hello\r\nBcc: victim@example.com";
+    for (const bad of [
+      { subject: injected },
+      { from: "app@example.com\n" },
+      { to: ["a@example.com\rBcc: x@example.com"] },
+      { replyTo: "r@example.com\nX: y" },
+    ]) {
+      expect(() => validateMessage({ ...sample, ...bad })).toThrow(/line breaks/);
+    }
+    const kept = validateMessage({ ...sample, text: "  Hi\n", html: "<p>Hi</p>\n" });
+    expect(kept.text).toBe("  Hi\n");
+    expect(kept.html).toBe("<p>Hi</p>\n");
+  });
 });
 
 describe("consoleDriver", () => {
