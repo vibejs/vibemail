@@ -23,6 +23,8 @@ function mailer({ driver, from }: MailModuleOptions): Mailer {
 /** Provides `Mailer`. Import `MailModule.forRoot({ driver })`. */
 @Module({})
 export class MailModule {
+  static readonly requiresForRoot = true;
+
   /** A function runs when the server starts, so it can read the environment and `inject()`. */
   static forRoot(options: MailModuleOptions | (() => MailModuleOptions)): DynamicModule {
     return {

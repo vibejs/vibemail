@@ -318,6 +318,14 @@ describe("Mailer", () => {
     await app.close();
   });
 
+  it("does not start when forRoot() is missing", async () => {
+    @Module({ imports: [MailModule] })
+    class AppModule {}
+    await expect(
+      VibeFactory.create(AppModule, { logger: new JsonLogger({ level: "silent" }) }),
+    ).rejects.toMatchObject({ code: expect.stringMatching(/9311$/) });
+  });
+
   it("does not start without a driver", async () => {
     @Module({
       imports: [MailModule.forRoot({ driver: {} as MailDriver })],
