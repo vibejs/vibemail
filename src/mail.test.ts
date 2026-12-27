@@ -1,5 +1,5 @@
 import { JsonLogger, Module } from "@usevibejs/server";
-import { VibeFactory } from "@usevibejs/server";
+import { VibeFactory, inject } from "@usevibejs/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { consoleDriver } from "./console.ts";
 import {
@@ -10,7 +10,7 @@ import {
   MailError,
 } from "./errors.ts";
 import { Mailer } from "./mailer.ts";
-import { MAILER, MailModule } from "./module.ts";
+import { MAILER, MailModule, type MailModuleOptions } from "./module.ts";
 import { renderTemplate, validateMessage, type MailDriver, type MailMessage } from "./message.ts";
 import { resendDriver } from "./resend.ts";
 import { messageFrom } from "./index.ts";
@@ -205,8 +205,37 @@ describe("Mailer", () => {
       id: "local-1",
     });
     await app.close();
-    expect(() =>
-      MailModule.forRoot({ driver: { send: undefined as unknown as MailDriver["send"] } }),
-    ).toThrow(expect.objectContaining({ code: MAIL_INVALID_CONFIG }));
+  });
+
+  it("builds the options of a function when the server starts", async () => {
+    class Config {
+      readonly from = "config@example.com";
+    }
+    @Module({ providers: [Config], exports: [Config], global: true })
+    class ConfigModule {}
+    const send = vi.fn<MailDriver["send"]>().mockResolvedValue({ id: "local-1" });
+    const options = vi.fn<() => MailModuleOptions>(() => ({
+      driver: { send },
+      from: inject(Config).from,
+    }));
+    @Module({ imports: [ConfigModule, MailModule.forRoot(options)] })
+    class AppModule {}
+    expect(options).not.toHaveBeenCalled();
+    const app = await VibeFactory.create(AppModule, {
+      logger: new JsonLogger({ level: "silent" }),
+    });
+    await app.get(MAILER).send({ to: "a@example.com", subject: "Hello", text: "Hi" });
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ from: "config@example.com" }));
+    await app.close();
+  });
+
+  it("does not start without a driver", async () => {
+    @Module({
+      imports: [MailModule.forRoot({ driver: {} as MailDriver })],
+    })
+    class AppModule {}
+    await expect(
+      VibeFactory.create(AppModule, { logger: new JsonLogger({ level: "silent" }) }),
+    ).rejects.toMatchObject({ cause: expect.objectContaining({ code: MAIL_INVALID_CONFIG }) });
   });
 });
