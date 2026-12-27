@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { JsonLogger, Module } from "@usevibejs/server";
 import { VibeFactory, inject } from "@usevibejs/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +24,7 @@ const welcome = (name: string) => ({
   text: `Hi ${name}`,
 });
 
-const sample: MailMessage = {
+const sample = {
   from: "app@example.com",
   to: ["a@example.com"],
   subject: "Hello",
@@ -72,6 +74,25 @@ describe("templates", () => {
     expect(new MailError(MAIL_INVALID_MESSAGE, "bad").name).toBe("MailError");
   });
 
+  it("refuses an empty recipient next to a valid one", () => {
+    expect(() => validateMessage({ ...sample, to: ["a@example.com", ""] })).toThrow(
+      expect.objectContaining({ code: MAIL_INVALID_MESSAGE }),
+    );
+  });
+
+  it("refuses a field that it would drop", async () => {
+    const send = vi.fn<MailDriver["send"]>();
+    const refused = expect.objectContaining({ code: MAIL_INVALID_MESSAGE });
+    const message = { ...sample, cc: "boss@example.com" };
+    await expect(new Mailer({ send }).send(message)).rejects.toEqual(refused);
+    expect(() => renderTemplate(welcome, "Ada", message)).toThrow(/"cc"/);
+    const template = (name: string) => ({ ...welcome(name), attachments: [] });
+    expect(() => renderTemplate(template, "Ada", sample)).toThrow(/"attachments"/);
+    expect(send).not.toHaveBeenCalled();
+    const without = { ...message, cc: undefined };
+    expect(renderTemplate(welcome, "Ada", without).to).toEqual(sample.to);
+  });
+
   it("rejects line breaks in headers and keeps bodies as written", () => {
     const injected = "Hello\r\nBcc: victim@example.com";
     for (const bad of [
@@ -79,6 +100,7 @@ describe("templates", () => {
       { from: "app@example.com\n" },
       { to: ["a@example.com\rBcc: x@example.com"] },
       { replyTo: "r@example.com\nX: y" },
+      { idempotencyKey: "welcome/1\nX: y" },
     ]) {
       expect(() => validateMessage({ ...sample, ...bad })).toThrow(/line breaks/);
     }
@@ -127,27 +149,21 @@ describe("html", () => {
 });
 
 describe("consoleDriver", () => {
-  it("logs the message and warns on every production send", async () => {
+  it("logs the message", async () => {
     const log = vi.fn<(line: string) => void>();
-    const warn = vi.fn<(line: string) => void>();
-    const quiet = consoleDriver({ env: "test", log, warn });
-    await quiet.send(sample);
-    expect(warn).not.toHaveBeenCalled();
-    const loud = consoleDriver({ env: "production", log, warn });
-    await loud.send(sample);
-    await loud.send(sample);
-    expect(warn).toHaveBeenCalledTimes(2);
-    expect(warn.mock.calls[0]?.[0]).toContain(MAIL_CONSOLE_IN_PRODUCTION);
+    await consoleDriver({ log }).send(sample);
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("a@example.com"));
   });
 
-  it("uses console and NODE_ENV when no options are passed", async () => {
+  it("throws in production unless it is allowed there", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const sent = await consoleDriver().send(sample);
+    expect(() => consoleDriver()).toThrow(
+      expect.objectContaining({ code: MAIL_CONSOLE_IN_PRODUCTION }),
+    );
+    const log = vi.spyOn(console, "log").mockReturnValue();
+    const sent = await consoleDriver({ allowInProduction: true }).send(sample);
     expect(sent.id).toEqual(expect.any(String));
-    expect(console.warn).toHaveBeenCalled();
-    expect(console.log).toHaveBeenCalled();
+    expect(log).toHaveBeenCalledOnce();
   });
 });
 
@@ -196,6 +212,39 @@ describe("resendDriver", () => {
     expect(() => resendDriver({ apiKey: "  " })).toThrow(
       expect.objectContaining({ code: MAIL_INVALID_CONFIG }),
     );
+  });
+});
+
+describe("a retried send", () => {
+  it("passes the idempotency key of the caller to Resend", async () => {
+    const fetchImpl = vi.fn<() => Promise<Response>>(async () => Response.json({ id: "em_1" }));
+    const mailer = new Mailer(resendDriver({ apiKey: "re_test", fetch: fetchImpl }));
+    await mailer.send({ ...sample, idempotencyKey: "welcome/1" });
+    await mailer.send(sample);
+    const headers = callsOf(fetchImpl).map(([, init]) => (init as RequestInit).headers);
+    expect(headers[0]).toHaveProperty("idempotency-key", "welcome/1");
+    expect(headers[1]).not.toHaveProperty("idempotency-key");
+  });
+
+  it("fails when Resend does not answer in time", async () => {
+    // Under "/half" the answer starts and never ends.
+    const server = createServer((request, response) => {
+      if (request.url?.startsWith("/half")) response.write("{");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const limit = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(50));
+    for (const path of ["/none", "/half"]) {
+      const driver = resendDriver({ apiKey: "re_test", baseUrl: `${origin}${path}` });
+      await expect(driver.send(sample)).rejects.toMatchObject({
+        code: MAIL_SEND_FAILED,
+        cause: expect.objectContaining({ name: "TimeoutError" }),
+      });
+    }
+    expect(limit).toHaveBeenCalledWith(10_000);
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
   });
 });
 

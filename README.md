@@ -16,6 +16,8 @@ pnpm add @usevibejs/mail @usevibejs/server
 
 `Mailer.send` delivers through the configured driver. A template is a plain function. This package does not queue; that belongs to `@usevibejs/jobs`.
 
+When a job or a webhook can send the same mail again, give each attempt the same `idempotencyKey`, for example `welcome/${user.id}`. Resend remembers a key for 24 hours and delivers the mail once. A send fails with `MAIL_SEND_FAILED` when Resend does not answer within ten seconds.
+
 ```ts
 import { MailModule, renderTemplate } from "@usevibejs/mail";
 import { consoleDriver } from "@usevibejs/mail";
@@ -28,7 +30,9 @@ const message = renderTemplate((name: string) => ({ subject: "Hello", text: name
 MailModule.forRoot(() => ({ driver: consoleDriver(), from: "app@example.com" }));
 ```
 
-The console driver warns in production because it does not deliver mail.
+The console driver delivers no mail, so it throws in production. `consoleDriver({ allowInProduction: true })` accepts that.
+
+A message with another field, such as `cc`, is refused, because no driver sends it.
 
 ## HTML
 
