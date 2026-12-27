@@ -7,6 +7,13 @@ export interface ResendDriverOptions {
   readonly baseUrl?: string;
 }
 
+const TIMEOUT_MS = 10_000;
+
+/** Resend may have taken the mail, so only a retry with the same idempotency key is safe. */
+function noAnswer(cause: unknown): never {
+  throw new MailError(MAIL_SEND_FAILED, "Resend did not answer.", { cause });
+}
+
 /** Sends one message with the Resend HTTP API. There is no queue. */
 export function resendDriver(options: ResendDriverOptions): MailDriver {
   if (options.apiKey.trim() === "") {
@@ -16,18 +23,21 @@ export function resendDriver(options: ResendDriverOptions): MailDriver {
   const baseUrl = options.baseUrl ?? "https://api.resend.com";
   return {
     async send(message) {
+      const headers: Record<string, string> = {
+        authorization: `Bearer ${options.apiKey}`,
+        "content-type": "application/json",
+      };
+      if (message.idempotencyKey !== undefined) headers["idempotency-key"] = message.idempotencyKey;
       const response = await fetchImpl(`${baseUrl}/emails`, {
         method: "POST",
-        headers: {
-          authorization: `Bearer ${options.apiKey}`,
-          "content-type": "application/json",
-        },
+        headers,
         body: JSON.stringify(payload(message)),
-      });
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      }).catch(noAnswer);
       if (!response.ok) {
         throw new MailError(MAIL_SEND_FAILED, `Resend rejected the message (${response.status}).`);
       }
-      const id = messageId(await response.json());
+      const id = messageId(await response.json().catch(noAnswer));
       if (id === undefined) {
         throw new MailError(MAIL_SEND_FAILED, "Resend returned no message id.");
       }
