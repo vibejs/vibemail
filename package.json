@@ -1,7 +1,7 @@
 {
   "name": "@usevibejs/mail",
   "version": "0.1.0",
-  "description": "Mail for vibe.js. Console and Resend drivers, plain templates, no queue.",
+  "description": "Mail for vibe.js. Console and Resend drivers, plain templates, no queue. Experimental.",
   "keywords": [
     "typescript",
     "vibejs"
