@@ -24,7 +24,8 @@ const message = renderTemplate((name: string) => ({ subject: "Hello", text: name
   from: "app@example.com",
   to: "ada@example.com",
 });
-MailModule.forRoot({ driver: consoleDriver(), from: "app@example.com" });
+// The function runs when the server starts. It can read a key from the configuration with inject().
+MailModule.forRoot(() => ({ driver: consoleDriver(), from: "app@example.com" }));
 ```
 
 The console driver warns in production because it does not deliver mail.
