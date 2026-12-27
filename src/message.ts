@@ -1,10 +1,12 @@
-import { MAIL_INVALID_MESSAGE, MailError } from "./errors.ts";
+import { MAIL_INVALID_MESSAGE, MAIL_UNSAFE_HTML, MailError } from "./errors.ts";
+import { MailHtml } from "./html.ts";
 
 /** What a template returns. A template is a plain function of the caller's data. */
 export interface MailContent {
   readonly subject: string;
   readonly text?: string;
-  readonly html?: string;
+  /** The result of the `html` tag. A plain string is refused, because its values are not escaped. */
+  readonly html?: MailHtml;
 }
 
 export type MailTemplate<T> = (data: T) => MailContent;
@@ -13,7 +15,8 @@ export interface MailDriver {
   send(message: MailMessage): Promise<{ id: string }>;
 }
 
-export interface MailMessage extends MailContent {
+export interface MailMessage extends Omit<MailContent, "html"> {
+  readonly html?: string;
   readonly from: string;
   readonly to: readonly string[];
   readonly replyTo?: string;
@@ -35,6 +38,10 @@ export function renderTemplate<T>(
 }
 
 export function messageFrom(content: MailContent, envelope: MailEnvelope): MailMessage {
+  if (content.html !== undefined && !(content.html instanceof MailHtml)) {
+    const message = "html must be the result of the html tag, or of trustHtml().";
+    throw new MailError(MAIL_UNSAFE_HTML, message);
+  }
   const to = typeof envelope.to === "string" ? [envelope.to] : [...envelope.to];
   return validateMessage({
     from: envelope.from ?? "",
@@ -42,7 +49,7 @@ export function messageFrom(content: MailContent, envelope: MailEnvelope): MailM
     replyTo: envelope.replyTo,
     subject: content.subject,
     text: content.text,
-    html: content.html,
+    html: content.html?.toString(),
   });
 }
 

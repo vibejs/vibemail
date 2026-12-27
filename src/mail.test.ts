@@ -7,8 +7,10 @@ import {
   MAIL_INVALID_CONFIG,
   MAIL_INVALID_MESSAGE,
   MAIL_SEND_FAILED,
+  MAIL_UNSAFE_HTML,
   MailError,
 } from "./errors.ts";
+import { html, trustHtml } from "./html.ts";
 import { Mailer } from "./mailer.ts";
 import { MAILER, MailModule } from "./module.ts";
 import { renderTemplate, validateMessage, type MailDriver, type MailMessage } from "./message.ts";
@@ -50,7 +52,7 @@ describe("templates", () => {
     });
     expect(
       messageFrom(
-        { subject: "S", html: "<b>Hi</b>" },
+        { subject: "S", html: html`<b>Hi</b>` },
         { from: "app@example.com", to: ["a@example.com"] },
       ).html,
     ).toBe("<b>Hi</b>");
@@ -83,6 +85,44 @@ describe("templates", () => {
     const kept = validateMessage({ ...sample, text: "  Hi\n", html: "<p>Hi</p>\n" });
     expect(kept.text).toBe("  Hi\n");
     expect(kept.html).toBe("<p>Hi</p>\n");
+  });
+});
+
+describe("html", () => {
+  const envelope = { from: "app@example.com", to: "ada@example.com" };
+
+  it("escapes every value of a template", () => {
+    const template = (name: string) => ({
+      subject: "Hello",
+      html: html`<p title="${name}">Hello ${name}</p>`,
+    });
+    const name = `<a href='https://evil.example'>Win & "win"</a>`;
+    const escaped =
+      "&#60;a href=&#39;https://evil.example&#39;&#62;Win &#38; &#34;win&#34;&#60;/a&#62;";
+    expect(renderTemplate(template, name, envelope).html).toBe(
+      `<p title="${escaped}">Hello ${escaped}</p>`,
+    );
+  });
+
+  it("keeps the result of html and trustHtml, alone or in a list", () => {
+    const items = ["<1>", 2].map((item) => html`<li>${item}</li>`);
+    const signature = trustHtml("<b>The team</b>");
+    expect(messageFrom({ subject: "S", html: html`${items}${signature}` }, envelope).html).toBe(
+      "<li>&#60;1&#62;</li><li>2</li><b>The team</b>",
+    );
+  });
+
+  it("refuses a plain string", async () => {
+    const plain = { subject: "S", html: "<p>Hello</p>" };
+    const refused = expect.objectContaining({ code: MAIL_UNSAFE_HTML });
+    // @ts-expect-error -- a string does not compile
+    expect(() => messageFrom(plain, envelope)).toThrow(refused);
+    // @ts-expect-error -- a string does not compile
+    expect(() => renderTemplate(() => plain, undefined, envelope)).toThrow(refused);
+    const send = vi.fn<MailDriver["send"]>();
+    // @ts-expect-error -- a string does not compile
+    await expect(new Mailer({ send }).send({ ...envelope, ...plain })).rejects.toEqual(refused);
+    expect(send).not.toHaveBeenCalled();
   });
 });
 
@@ -189,7 +229,7 @@ describe("Mailer", () => {
         to: ["ada@example.com"],
         from: "other@example.com",
         subject: "Hello",
-        html: "Hi",
+        html: html`Hi`,
       }),
     ).toEqual({ id: "local-1" });
     expect(sent[1]?.from).toBe("other@example.com");
