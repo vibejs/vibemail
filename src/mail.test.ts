@@ -71,7 +71,9 @@ describe("templates", () => {
     );
     expect(() => validateMessage({ ...sample, text: "  ", html: " " })).toThrow(/text or html/);
     expect(validateMessage({ ...sample, replyTo: "  " }).replyTo).toBeUndefined();
-    expect(new MailError(MAIL_INVALID_MESSAGE, "bad").name).toBe("MailError");
+    expect(String(new MailError(MAIL_INVALID_MESSAGE, "bad"))).toBe(
+      "MailError: [MAIL_INVALID_MESSAGE] bad",
+    );
   });
 
   it("refuses an empty recipient next to a valid one", () => {
