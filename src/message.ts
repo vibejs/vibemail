@@ -17,13 +17,18 @@ export interface MailMessage extends MailContent {
   readonly from: string;
   readonly to: readonly string[];
   readonly replyTo?: string;
+  readonly idempotencyKey?: string;
 }
 
 export interface MailEnvelope {
   readonly from?: string;
   readonly to: readonly string[] | string;
   readonly replyTo?: string;
+  /** The same key for every attempt to send this mail, so that a retry does not deliver it twice. */
+  readonly idempotencyKey?: string;
 }
+
+const FIELDS = new Set(["from", "to", "replyTo", "idempotencyKey", "subject", "text", "html"]);
 
 /** Builds a message by calling `template`. Templates are not stored or queued. */
 export function renderTemplate<T>(
@@ -37,9 +42,13 @@ export function renderTemplate<T>(
 export function messageFrom(content: MailContent, envelope: MailEnvelope): MailMessage {
   const to = typeof envelope.to === "string" ? [envelope.to] : [...envelope.to];
   return validateMessage({
+    // An unknown field, such as cc, has to reach the check in validateMessage.
+    ...content,
+    ...envelope,
     from: envelope.from ?? "",
     to,
     replyTo: envelope.replyTo,
+    idempotencyKey: envelope.idempotencyKey,
     subject: content.subject,
     text: content.text,
     html: content.html,
@@ -62,12 +71,21 @@ function body(value: string | undefined): string | undefined {
   return value === undefined || value.trim() === "" ? undefined : value;
 }
 
-/** Rejects a message that has no sender, recipient, subject, or body, or a header with a line break. */
+/**
+ * Rejects a message that has no sender, subject, or body, no recipient or an empty one, a header
+ * with a line break, or a field that no driver sends.
+ */
 export function validateMessage(message: MailMessage): MailMessage {
+  for (const [name, value] of Object.entries(message)) {
+    if (value !== undefined && !FIELDS.has(name)) {
+      throw new MailError(MAIL_INVALID_MESSAGE, `Mail cannot send the field "${name}".`);
+    }
+  }
   const from = header(message.from);
-  const to = message.to.flatMap((item) => {
-    const trimmed = header(item);
-    return trimmed === undefined ? [] : [trimmed];
+  const to = message.to.map((item) => {
+    const recipient = header(item);
+    if (recipient === undefined) throw new MailError(MAIL_INVALID_MESSAGE, "A recipient is empty.");
+    return recipient;
   });
   const subject = header(message.subject);
   const text = body(message.text);
@@ -84,5 +102,6 @@ export function validateMessage(message: MailMessage): MailMessage {
   if (text === undefined && html === undefined) {
     throw new MailError(MAIL_INVALID_MESSAGE, "Mail needs text or html.");
   }
-  return { from, to, subject, text, html, replyTo: header(message.replyTo) };
+  const idempotencyKey = header(message.idempotencyKey);
+  return { from, to, subject, text, html, replyTo: header(message.replyTo), idempotencyKey };
 }
