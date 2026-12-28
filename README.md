@@ -2,6 +2,8 @@
 
 **Mail for vibe.js. Console and Resend drivers, plain templates, no queue.**
 
+> **Experimental.** For now this library only gets security fixes, fixes for data loss, and support for new vibe.js versions.
+
 The package name is `@usevibejs/mail`.
 
 ## Install
