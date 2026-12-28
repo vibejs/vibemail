@@ -13,17 +13,27 @@ export interface MailModuleOptions {
   readonly from?: string;
 }
 
+function mailer({ driver, from }: MailModuleOptions): Mailer {
+  if (typeof driver.send !== "function") {
+    throw new MailError(MAIL_INVALID_CONFIG, "A mail driver with send() is required.");
+  }
+  return new Mailer(driver, from);
+}
+
 /** Provides `Mailer`. Import `MailModule.forRoot({ driver })`. */
 @Module({})
 export class MailModule {
-  static forRoot(options: MailModuleOptions): DynamicModule {
-    if (typeof options.driver.send !== "function") {
-      throw new MailError(MAIL_INVALID_CONFIG, "A mail driver with send() is required.");
-    }
+  /** A function runs when the server starts, so it can read the environment and `inject()`. */
+  static forRoot(options: MailModuleOptions | (() => MailModuleOptions)): DynamicModule {
     return {
       module: MailModule,
       global: true,
-      providers: [{ provide: MAILER, useValue: new Mailer(options.driver, options.from) }],
+      providers: [
+        {
+          provide: MAILER,
+          useFactory: () => mailer(typeof options === "function" ? options() : options),
+        },
+      ],
       exports: [MAILER],
     };
   }
