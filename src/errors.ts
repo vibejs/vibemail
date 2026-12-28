@@ -1,5 +1,6 @@
 /** Stable codes owned by `@usevibejs/mail`. They are not vibe.js `VIBE` codes. */
 export const MAIL_INVALID_CONFIG = "MAIL_INVALID_CONFIG";
+export const MAIL_UNSAFE_HTML = "MAIL_UNSAFE_HTML";
 export const MAIL_INVALID_MESSAGE = "MAIL_INVALID_MESSAGE";
 export const MAIL_SEND_FAILED = "MAIL_SEND_FAILED";
 export const MAIL_CONSOLE_IN_PRODUCTION = "MAIL_CONSOLE_IN_PRODUCTION";

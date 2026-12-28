@@ -31,6 +31,24 @@ The console driver delivers no mail, so it throws in production. `consoleDriver(
 
 A message with another field, such as `cc`, is refused, because no driver sends it.
 
+## HTML
+
+`html` takes the result of the `html` tag. The tag escapes every value, so markup in the name of a user stays text:
+
+```ts
+import { html, type MailTemplate } from "@usevibejs/mail";
+
+const welcome: MailTemplate<string> = (name) => ({
+  subject: "Welcome",
+  text: `Hello ${name}`,
+  html: html`<p>Hello ${name}</p>`,
+});
+```
+
+A value can be the result of another `html`, or a list of them. These stay as they are. Put values only into elements and quoted attributes, and check a URL before you put it into a link.
+
+A plain string throws `MAIL_UNSAFE_HTML`. `trustHtml(markup)` takes a string that is already safe, for example the output of a template engine that escapes values.
+
 ## Error codes
 
 See [docs/errors.md](docs/errors.md).
